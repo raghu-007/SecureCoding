@@ -10,7 +10,7 @@ import hmac
 import base64
 from typing import Tuple, Optional
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 
 # =============================================================================
@@ -150,7 +150,7 @@ class SessionManager:
             Session ID
         """
         session_id = generate_session_id()
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         
         session = Session(
             session_id=session_id,
@@ -185,7 +185,7 @@ class SessionManager:
             return None
         
         # Check expiration
-        if datetime.utcnow() > session.expires_at:
+        if datetime.now(timezone.utc) > session.expires_at:
             self.destroy_session(session_id)
             return None
         
@@ -218,7 +218,7 @@ class SessionManager:
         Returns:
             Number of sessions removed
         """
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         expired = [
             sid for sid, session in self._sessions.items()
             if session.expires_at < now
@@ -256,7 +256,7 @@ class RateLimiter:
         Returns:
             Tuple of (is_allowed, remaining_attempts)
         """
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         window_start = now - self._window
         
         # Get attempts within window
@@ -278,7 +278,7 @@ class RateLimiter:
         """Record an attempt for the identifier."""
         if identifier not in self._attempts:
             self._attempts[identifier] = []
-        self._attempts[identifier].append(datetime.utcnow())
+        self._attempts[identifier].append(datetime.now(timezone.utc))
 
 
 # =============================================================================
