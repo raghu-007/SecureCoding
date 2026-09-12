@@ -1,92 +1,84 @@
 # 🔐 SecureCoding
 
-> A comprehensive collection of secure coding practices, patterns, and examples in Python and JavaScript.
+Practical Python and JavaScript lessons for understanding unsafe patterns, their
+defenses, and the limits of those defenses.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.8+-green.svg)](https://python.org)
-[![JavaScript](https://img.shields.io/badge/JavaScript-ES6+-yellow.svg)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 
-## 🎯 Purpose
+## Start here
 
-This repository serves as an educational resource for developers who want to write more secure code. It provides:
+Use a supported **Python 3.11+** and **Node.js 22+** release. All executable lessons
+and tests use their language's standard library; there is nothing to install with
+pip or npm. This repository is a collection of lessons, with no web server to deploy.
 
-- **Side-by-side comparisons** of vulnerable vs. secure code
-- **Real-world examples** based on OWASP Top 10 vulnerabilities
-- **Best practices** for Python and JavaScript development
-- **Cheat sheets** for quick reference
+Clone into your normal projects directory, then run from the repository root:
 
-## 📁 Repository Structure
-
-```
-SecureCoding/
-├── python/
-│   ├── examples/           # Secure coding examples
-│   ├── vulnerable/         # Vulnerable code (for learning)
-│   └── utils/              # Security utility functions
-├── javascript/
-│   ├── examples/           # Secure coding examples
-│   ├── vulnerable/         # Vulnerable code (for learning)
-│   └── utils/              # Security utility functions
-├── docs/
-│   ├── OWASP_TOP_10.md     # OWASP Top 10 guide
-│   ├── BEST_PRACTICES.md   # General best practices
-│   └── CHEATSHEET.md       # Quick reference
-└── resources/              # Additional learning resources
-```
-
-## 🛡️ Topics Covered
-
-### OWASP Top 10 (2021)
-| # | Vulnerability | Python | JavaScript |
-|---|---------------|--------|------------|
-| A01 | Broken Access Control | ✅ | ✅ |
-| A02 | Cryptographic Failures | ✅ | ✅ |
-| A03 | Injection | ✅ | ✅ |
-| A04 | Insecure Design | ✅ | ✅ |
-| A05 | Security Misconfiguration | ✅ | ✅ |
-| A06 | Vulnerable Components | ✅ | ✅ |
-| A07 | Authentication Failures | ✅ | ✅ |
-| A08 | Software & Data Integrity | ✅ | ✅ |
-| A09 | Security Logging Failures | ✅ | ✅ |
-| A10 | Server-Side Request Forgery | ✅ | ✅ |
-
-## 🚀 Quick Start
-
-### Python Examples
 ```bash
-cd python/examples
-python input_validation.py
+git clone https://github.com/raghu-007/SecureCoding.git
+cd SecureCoding
+python python/examples/input_validation.py
+python python/examples/secure_auth.py
+node javascript/examples/input_validation.js
 ```
 
-### JavaScript Examples
+On Windows, use `py` instead of `python` if that is your configured launcher.
+Choose a user-owned directory such as Documents, and run without administrator rights.
+
+## Runnable lessons and actual coverage
+
+| Lesson | Source | What it demonstrates |
+| --- | --- | --- |
+| Python input validation | [input_validation.py](python/examples/input_validation.py) | Whole-input validation, exact decimal amounts, passphrase policy and HTML text encoding |
+| Authentication building blocks | [secure_auth.py](python/examples/secure_auth.py) | Salted PBKDF2, opaque tokens, bounded sessions and atomic rate limiting |
+| File containment | [file_handling.py](python/examples/file_handling.py) | Portable names and resolved directory containment under an administrator-owned root |
+| SQL injection comparison | [sql_injection_demo.py](python/vulnerable/sql_injection_demo.py) | Local SQLite attacks, bound queries, literal LIKE searches and password verification |
+| JavaScript input validation | [input_validation.js](javascript/examples/input_validation.js) | Safe integers, browser-link validation, bounded JSON and strict flat-record schemas |
+| XSS and arithmetic comparison | [xss_demo.js](javascript/vulnerable/xss_demo.js) | Text-only DOM rendering and a bounded arithmetic parser |
+
+The [OWASP guide](docs/OWASP_TOP_10.md) covers the **2025 awareness categories**.
+It distinguishes executable lessons from documentation-only topics. This repository
+does not implement every OWASP category in both languages or certify an application.
+
+## Compare the deliberately unsafe examples
+
 ```bash
-cd javascript/examples
-node input_validation.js
+python python/vulnerable/sql_injection_demo.py
+node javascript/vulnerable/xss_demo.js
 ```
 
-## 📚 Learning Path
+The SQL lesson uses a disposable in-memory database. The Node XSS demo prints
+payloads and encoded text; it does not open a browser or execute those payloads.
+Functions marked vulnerable remain deliberately unsafe for comparison. Do not expose
+them through an application endpoint.
 
-1. **Start Here**: Read [BEST_PRACTICES.md](docs/BEST_PRACTICES.md)
-2. **Understand Threats**: Study [OWASP_TOP_10.md](docs/OWASP_TOP_10.md)
-3. **Practice**: Compare code in `vulnerable/` vs `examples/`
-4. **Reference**: Keep [CHEATSHEET.md](docs/CHEATSHEET.md) handy
+## Verify the lessons
 
-## 🤝 Contributing
+```bash
+python -m unittest discover -s tests -v
+node --disallow-code-generation-from-strings --test tests/security.test.cjs
+```
 
-Contributions are welcome! Please read our [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+Regression tests cover malformed inputs, precision/coercion errors, inherited fields,
+SQL injection, file-path escapes, expiry boundaries, and concurrent rate-limit
+attempts. Node runs with string-based code generation disabled. DOM tests use a
+small test adapter; they are not real-browser XSS or layout tests.
 
-## ⚠️ Disclaimer
+[GitHub Actions](.github/workflows/checks.yml) runs these checks on Python 3.11/3.14,
+Node 22/24, and Linux/Windows combinations. Actions are pinned to reviewed commit
+references with read-only permissions. Check the actual run results before merging.
 
-The vulnerable code examples in this repository are **for educational purposes only**. Never use vulnerable patterns in production code.
+## Learn the boundaries
 
-## 📄 License
+- [Best practices](docs/BEST_PRACTICES.md): contracts, context and integration requirements.
+- [Cheatsheet](docs/CHEATSHEET.md): concise defensive patterns.
+- [OWASP 2025 map](docs/OWASP_TOP_10.md): current categories and remaining coverage.
+- [Review and compatibility notes](docs/REVIEW_NOTES.md): corrected patterns and changed helper APIs.
+- [Security policy](SECURITY.md): intended use and reporting unintended vulnerabilities.
+- [Resources](resources/README.md) and [contribution guide](CONTRIBUTING.md).
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+The authentication helpers are in-memory demonstrations, not a complete login system.
+The email policy accepts a conservative ASCII subset. The password blocklist is a
+tiny fixture. Browser URL validation is not SSRF protection. File containment assumes
+an attacker cannot modify the storage directory between validation and file access.
 
-## 🌟 Star This Repo
-
-If you find this helpful, please consider giving it a ⭐ to help others discover it!
-
----
-
-**Made with ❤️ for the security community**
+Created by Raghu S. Licensed under the [MIT License](LICENSE).

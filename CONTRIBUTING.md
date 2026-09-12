@@ -1,56 +1,28 @@
 # Contributing to SecureCoding
 
-Thank you for your interest in contributing! This document provides guidelines for contributing to this repository.
+Contribute a focused lesson or a demonstrated correction with an explanation and
+regression test. Use Python 3.11+ or Node.js 22+ and keep the default exercises local
+and dependency-free where practical.
 
-## 📋 How to Contribute
+## Before submitting
 
-### Reporting Issues
-- Use GitHub Issues to report bugs or suggest enhancements
-- Provide clear, detailed descriptions
-- Include code examples when relevant
+1. Explain the input contract, protected operation and assumptions.
+2. Clearly label deliberately vulnerable functions and keep their demonstrations
+   isolated from production systems and real credentials.
+3. Include valid input, the misuse case, and important boundary/error behavior.
+4. Distinguish runnable code from illustrative integration snippets. Do not mark an
+   entire OWASP category implemented because one helper relates to it.
+5. Update the README coverage table and documentation when an API or behavior changes.
+6. Run the verification commands from the repository root:
 
-### Submitting Code
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes
-4. Test your code thoroughly
-5. Commit with clear messages (`git commit -m 'Add amazing feature'`)
-6. Push to your branch (`git push origin feature/amazing-feature`)
-7. Open a Pull Request
-
-## 📝 Code Style Guidelines
-
-### Python
-- Follow PEP 8
-- Use type hints
-- Include docstrings for functions
-- Maximum line length: 88 characters (Black formatter)
-
-### JavaScript
-- Use ES6+ syntax
-- Follow ESLint recommended rules
-- Use `const` and `let` (no `var`)
-- Use meaningful variable names
-
-## 📁 File Structure
-
-When adding examples:
-```
-language/
-├── examples/
-│   └── your_secure_example.py    # Secure implementation
-└── vulnerable/
-    └── your_vulnerable_example.py # Vulnerable version (for learning)
+```bash
+python -m unittest discover -s tests -v
+node --disallow-code-generation-from-strings --test tests/security.test.cjs
 ```
 
-## ✅ Checklist Before Submitting
+Use descriptive names, explicit error behavior, docstrings/JSDoc and readable code.
+There is no configured Black or ESLint requirement; do not claim checks were run
+when their configuration and dependencies are absent.
 
-- [ ] Code follows the style guidelines
-- [ ] Examples include comments explaining security concepts
-- [ ] Vulnerable examples have clear warnings
-- [ ] Documentation is updated if needed
-- [ ] No real secrets or credentials included
-
-## 🙏 Thank You!
-
-Every contribution helps make the developer community more security-aware!
+Open a pull request with the problem, resulting behavior, verification evidence and
+remaining limitations. For unintended security defects, follow [SECURITY.md](SECURITY.md).
