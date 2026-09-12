@@ -21,6 +21,8 @@ wheels/
 *.egg
 venv/
 .env
+.env.*
+!.env.example
 .venv/
 ENV/
 

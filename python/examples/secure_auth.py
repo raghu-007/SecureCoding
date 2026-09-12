@@ -1,330 +1,203 @@
-"""
-Secure Authentication Examples
-==============================
-Demonstrating secure password hashing and authentication patterns.
+"""Authentication building blocks for local lessons, not a deployable login service.
+
+No HTTP server, cookies, authorization, MFA, persistence or distributed coordination
+is implemented. See docs/BEST_PRACTICES.md and SECURITY.md before adapting examples.
 """
 
 import hashlib
-import secrets
 import hmac
-import base64
-from typing import Tuple, Optional
-from dataclasses import dataclass
+import secrets
+import time
+from collections import deque
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 
 
-# =============================================================================
-# Password Hashing (Using hashlib - for demo purposes)
-# In production, use bcrypt or argon2!
-# =============================================================================
+PBKDF2_ITERATIONS = 600_000
 
-def hash_password_pbkdf2(password: str, salt: Optional[bytes] = None) -> Tuple[bytes, bytes]:
+
+def hash_password_pbkdf2(password: str, salt: bytes | None = None) -> tuple[bytes, bytes]:
+    """PBKDF2-HMAC-SHA256 with random salt; registration policy is separate.
+
+    Persist the algorithm, iteration count, salt and hash together in a real system.
+    The tuple is an example format, not a versioned password database. For new
+    applications, prefer a maintained Argon2id password-hashing implementation.
     """
-    Hash a password using PBKDF2-HMAC-SHA256.
-    
-    This is a demonstration. In production, use:
-    - bcrypt: pip install bcrypt
-    - argon2: pip install argon2-cffi
-    
-    Args:
-        password: Plain text password
-        salt: Optional salt (generated if not provided)
-        
-    Returns:
-        Tuple of (hash, salt)
-    """
+    if not isinstance(password, str) or not 1 <= len(password) <= 128:
+        raise ValueError("Password must contain 1–128 characters; never truncate")
     if salt is None:
         salt = secrets.token_bytes(32)
-    
-    # Use 600,000 iterations as recommended by OWASP 2023
-    password_hash = hashlib.pbkdf2_hmac(
-        'sha256',
-        password.encode('utf-8'),
-        salt,
-        iterations=600000
+    if not isinstance(salt, bytes) or not 16 <= len(salt) <= 64:
+        raise ValueError("Salt must contain 16–64 bytes")
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS, dklen=32
     )
-    
-    return password_hash, salt
+    return digest, salt
 
 
 def verify_password_pbkdf2(password: str, stored_hash: bytes, salt: bytes) -> bool:
-    """
-    Verify a password against a stored hash.
-    
-    Uses constant-time comparison to prevent timing attacks.
-    
-    Args:
-        password: Password to verify
-        stored_hash: Previously stored hash
-        salt: Salt used during hashing
-        
-    Returns:
-        True if password matches
-    """
-    new_hash, _ = hash_password_pbkdf2(password, salt)
-    
-    # Use constant-time comparison to prevent timing attacks
-    return hmac.compare_digest(new_hash, stored_hash)
+    """Compare derived hashes in constant time; malformed input fails closed."""
+    if not isinstance(stored_hash, bytes) or len(stored_hash) != 32:
+        return False
+    try:
+        candidate, _ = hash_password_pbkdf2(password, salt)
+    except (ValueError, TypeError, UnicodeError):
+        return False
+    return hmac.compare_digest(candidate, stored_hash)
 
-
-# =============================================================================
-# Token Generation
-# =============================================================================
 
 def generate_secure_token(length: int = 32) -> str:
-    """
-    Generate a cryptographically secure random token.
-    
-    Args:
-        length: Desired token length in bytes
-        
-    Returns:
-        URL-safe base64 encoded token
-    """
+    """Return an opaque token from 32–128 random bytes, not that many characters."""
+    if type(length) is not int or not 32 <= length <= 128:
+        raise ValueError("Token entropy must be 32–128 bytes")
     return secrets.token_urlsafe(length)
 
 
 def generate_session_id() -> str:
-    """
-    Generate a secure session ID.
-    
-    Returns:
-        Secure session identifier
-    """
     return secrets.token_hex(32)
 
 
 def generate_api_key() -> str:
-    """
-    Generate a secure API key.
-    
-    Returns:
-        API key with prefix for easy identification
-    """
-    key = secrets.token_urlsafe(32)
-    return f"sk_{key}"
+    """Example opaque key only; a real API also needs scopes, storage and revocation."""
+    return "demo_" + generate_secure_token()
 
 
-# =============================================================================
-# Session Management
-# =============================================================================
-
-@dataclass
+@dataclass(frozen=True)
 class Session:
-    """Represents a user session."""
-    session_id: str
+    session_id: str = field(repr=False)
     user_id: int
     created_at: datetime
     expires_at: datetime
-    ip_address: str
-    user_agent: str
+    ip_address: str = field(repr=False)
+    user_agent: str = field(repr=False)
 
 
 class SessionManager:
+    """Bounded, thread-safe, in-memory session lesson with absolute expiry.
+
+    Metadata is descriptive; IP/user-agent are not authentication factors. Returned
+    records are immutable. Restarting loses sessions. Real deployments need a
+    framework/store, token rotation, CSRF controls and secure transport/cookies.
     """
-    Secure session management.
-    
-    Note: This is a simplified in-memory implementation.
-    In production, use Redis or database-backed sessions.
-    """
-    
-    def __init__(self, session_duration_hours: int = 24):
+
+    def __init__(self, session_duration_hours: int = 24, max_sessions: int = 1024, *, clock=None):
+        if type(session_duration_hours) is not int or not 1 <= session_duration_hours <= 168:
+            raise ValueError("Session duration must be 1–168 whole hours")
+        if type(max_sessions) is not int or not 1 <= max_sessions <= 10000:
+            raise ValueError("Session capacity must be 1–10000")
         self._sessions: dict[str, Session] = {}
-        self._session_duration = timedelta(hours=session_duration_hours)
-    
-    def create_session(
-        self, 
-        user_id: int, 
-        ip_address: str, 
-        user_agent: str
-    ) -> str:
-        """
-        Create a new session for a user.
-        
-        Args:
-            user_id: User's identifier
-            ip_address: Client's IP address
-            user_agent: Client's user agent string
-            
-        Returns:
-            Session ID
-        """
-        session_id = generate_session_id()
-        now = datetime.now(timezone.utc)
-        
-        session = Session(
-            session_id=session_id,
-            user_id=user_id,
-            created_at=now,
-            expires_at=now + self._session_duration,
-            ip_address=ip_address,
-            user_agent=user_agent
-        )
-        
-        self._sessions[session_id] = session
-        return session_id
-    
-    def validate_session(
-        self, 
-        session_id: str, 
-        ip_address: str
-    ) -> Optional[Session]:
-        """
-        Validate a session.
-        
-        Args:
-            session_id: Session ID to validate
-            ip_address: Current client IP (for validation)
-            
-        Returns:
-            Session if valid, None otherwise
-        """
-        session = self._sessions.get(session_id)
-        
-        if not session:
-            return None
-        
-        # Check expiration
-        if datetime.now(timezone.utc) > session.expires_at:
-            self.destroy_session(session_id)
-            return None
-        
-        # Optional: Check IP consistency (may cause issues with mobile users)
-        # if session.ip_address != ip_address:
-        #     self.destroy_session(session_id)
-        #     return None
-        
-        return session
-    
-    def destroy_session(self, session_id: str) -> bool:
-        """
-        Destroy a session (logout).
-        
-        Args:
-            session_id: Session ID to destroy
-            
-        Returns:
-            True if session was destroyed
-        """
-        if session_id in self._sessions:
-            del self._sessions[session_id]
-            return True
-        return False
-    
-    def cleanup_expired(self) -> int:
-        """
-        Remove all expired sessions.
-        
-        Returns:
-            Number of sessions removed
-        """
-        now = datetime.now(timezone.utc)
-        expired = [
-            sid for sid, session in self._sessions.items()
-            if session.expires_at < now
-        ]
-        
+        self._duration = timedelta(hours=session_duration_hours)
+        self._max_sessions = max_sessions
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._lock = Lock()
+
+    def _prune(self, now: datetime) -> int:
+        expired = [sid for sid, record in self._sessions.items() if now >= record.expires_at]
         for sid in expired:
             del self._sessions[sid]
-        
         return len(expired)
 
+    def create_session(self, user_id: int, ip_address: str, user_agent: str) -> str:
+        if type(user_id) is not int or user_id <= 0:
+            raise ValueError("User ID must be a positive integer")
+        if (not isinstance(ip_address, str) or len(ip_address) > 64
+                or not isinstance(user_agent, str) or len(user_agent) > 512):
+            raise ValueError("Session metadata exceeds the example's bounds")
+        with self._lock:
+            now = self._clock()
+            self._prune(now)
+            if len(self._sessions) >= self._max_sessions:
+                raise RuntimeError("Session capacity reached")
+            session_id = generate_session_id()
+            self._sessions[session_id] = Session(
+                session_id, user_id, now, now + self._duration, ip_address, user_agent
+            )
+            return session_id
 
-# =============================================================================
-# Rate Limiting (Simple Implementation)
-# =============================================================================
+    def validate_session(self, session_id: str, ip_address: str = "") -> Session | None:
+        """The compatibility IP parameter is metadata only and is not checked."""
+        if not isinstance(session_id, str) or len(session_id) != 64:
+            return None
+        with self._lock:
+            self._prune(self._clock())
+            return self._sessions.get(session_id)
+
+    def destroy_session(self, session_id: str) -> bool:
+        if not isinstance(session_id, str):
+            return False
+        with self._lock:
+            return self._sessions.pop(session_id, None) is not None
+
+    def cleanup_expired(self) -> int:
+        with self._lock:
+            return self._prune(self._clock())
+
 
 class RateLimiter:
+    """Bounded sliding-window lesson for one process; use try_acquire atomically.
+
+    Counts admitted attempts. Denials do not extend the window or grow its queues.
+    A full identifier table denies new identifiers instead of evicting active limits.
+    This is not a distributed or proxy-aware login abuse prevention system.
     """
-    Simple in-memory rate limiter.
-    
-    In production, use Redis-based rate limiting.
-    """
-    
-    def __init__(self, max_attempts: int = 5, window_seconds: int = 300):
-        self._attempts: dict[str, list[datetime]] = {}
+
+    def __init__(
+        self, max_attempts: int = 5, window_seconds: int = 300,
+        max_identifiers: int = 1024, *, clock=None
+    ):
+        for value, maximum in (
+            (max_attempts, 10000), (window_seconds, 86400), (max_identifiers, 10000)
+        ):
+            if type(value) is not int or not 1 <= value <= maximum:
+                raise ValueError("Rate-limit configuration is out of bounds")
+        self._attempts: dict[str, deque[float]] = {}
         self._max_attempts = max_attempts
-        self._window = timedelta(seconds=window_seconds)
-    
-    def is_allowed(self, identifier: str) -> Tuple[bool, int]:
-        """
-        Check if an action is allowed for the given identifier.
-        
-        Args:
-            identifier: Unique identifier (IP, user ID, etc.)
-            
-        Returns:
-            Tuple of (is_allowed, remaining_attempts)
-        """
-        now = datetime.now(timezone.utc)
-        window_start = now - self._window
-        
-        # Get attempts within window
-        if identifier not in self._attempts:
-            self._attempts[identifier] = []
-        
-        # Clean old attempts
-        self._attempts[identifier] = [
-            attempt for attempt in self._attempts[identifier]
-            if attempt > window_start
-        ]
-        
-        attempts = len(self._attempts[identifier])
-        remaining = max(0, self._max_attempts - attempts)
-        
-        return attempts < self._max_attempts, remaining
-    
-    def record_attempt(self, identifier: str) -> None:
-        """Record an attempt for the identifier."""
-        if identifier not in self._attempts:
-            self._attempts[identifier] = []
-        self._attempts[identifier].append(datetime.now(timezone.utc))
+        self._window_seconds = window_seconds
+        self._max_identifiers = max_identifiers
+        self._clock = clock or time.monotonic
+        self._lock = Lock()
 
+    def _prune(self, now: float) -> None:
+        cutoff = now - self._window_seconds
+        empty = []
+        for identifier, attempts in self._attempts.items():
+            while attempts and attempts[0] <= cutoff:
+                attempts.popleft()
+            if not attempts:
+                empty.append(identifier)
+        for identifier in empty:
+            del self._attempts[identifier]
 
-# =============================================================================
-# Demo Usage
-# =============================================================================
+    def try_acquire(self, identifier: str) -> tuple[bool, int]:
+        """Check and consume one slot; return (admitted, slots_remaining)."""
+        if not isinstance(identifier, str) or not 1 <= len(identifier) <= 256:
+            raise ValueError("Identifier must contain 1–256 characters")
+        with self._lock:
+            now = self._clock()
+            self._prune(now)
+            if identifier not in self._attempts:
+                if len(self._attempts) >= self._max_identifiers:
+                    return False, 0
+                self._attempts[identifier] = deque()
+            attempts = self._attempts[identifier]
+            if len(attempts) >= self._max_attempts:
+                return False, 0
+            attempts.append(now)
+            return True, self._max_attempts - len(attempts)
+
 
 if __name__ == "__main__":
-    print("=" * 60)
-    print("Secure Authentication Demo")
-    print("=" * 60)
-    
-    # Password hashing
-    print("\n🔐 Password Hashing (PBKDF2):")
-    password = "MySecureP@ssw0rd!"
-    hash_value, salt = hash_password_pbkdf2(password)
-    print(f"  Password: {password}")
-    print(f"  Salt: {salt.hex()[:32]}...")
-    print(f"  Hash: {hash_value.hex()[:32]}...")
-    
-    # Verification
-    print("\n✅ Password Verification:")
-    print(f"  Correct password: {verify_password_pbkdf2(password, hash_value, salt)}")
-    print(f"  Wrong password: {verify_password_pbkdf2('wrong', hash_value, salt)}")
-    
-    # Token generation
-    print("\n🎫 Token Generation:")
-    print(f"  Session ID: {generate_session_id()}")
-    print(f"  API Key: {generate_api_key()}")
-    print(f"  Secure Token: {generate_secure_token()}")
-    
-    # Session management
-    print("\n📋 Session Management:")
-    sm = SessionManager(session_duration_hours=1)
-    session_id = sm.create_session(user_id=123, ip_address="192.168.1.1", user_agent="Mozilla/5.0")
-    print(f"  Created session: {session_id[:16]}...")
-    session = sm.validate_session(session_id, "192.168.1.1")
-    print(f"  Session valid: {session is not None}")
-    print(f"  User ID: {session.user_id if session else 'N/A'}")
-    
-    # Rate limiting
-    print("\n⏱️ Rate Limiting:")
-    rl = RateLimiter(max_attempts=3, window_seconds=60)
-    for i in range(5):
-        allowed, remaining = rl.is_allowed("user123")
-        print(f"  Attempt {i+1}: {'✅ Allowed' if allowed else '❌ Blocked'} (remaining: {remaining})")
-        rl.record_attempt("user123")
-    
-    print("\n" + "=" * 60)
-    print("Demo complete!")
+    print("Authentication building blocks — local demonstration only")
+    example_password = "a long example passphrase"
+    digest, salt = hash_password_pbkdf2(example_password)
+    print("Correct password verified:", verify_password_pbkdf2(example_password, digest, salt))
+    print("Wrong password verified:", verify_password_pbkdf2("wrong", digest, salt))
+    print("Generated token character length:", len(generate_secure_token()))
+    manager = SessionManager(session_duration_hours=1)
+    sid = manager.create_session(123, "127.0.0.1", "local-example")
+    print("Session valid:", manager.validate_session(sid) is not None)
+    print("Logout:", manager.destroy_session(sid))
+    limiter = RateLimiter(max_attempts=3, window_seconds=60)
+    print("Five attempts:", [limiter.try_acquire("example-user") for _ in range(5)])
+    print("Passwords, token values and session IDs are not printed.")

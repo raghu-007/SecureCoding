@@ -1,275 +1,137 @@
-"""
-Secure Input Validation Examples
-================================
-Demonstrating proper input validation techniques in Python.
+"""Bounded validation and HTML text encoding; see docs/BEST_PRACTICES.md.
+
+These are explicit example policies, not universal email/password validators.
+Input validation does not replace authorization, SQL parameters, or output encoding.
 """
 
+import html
 import re
-from typing import Tuple, Optional
-from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 
-# =============================================================================
-# Basic Input Validation
-# =============================================================================
+DEMO_BLOCKLIST = frozenset({"passwordpassword", "123456789012345", "qwertyuiopasdfgh"})
 
-def validate_email(email: str) -> Tuple[bool, str]:
+
+def validate_email(email: str) -> tuple[bool, str]:
+    """Accept a conservative ASCII mailbox shape; ownership needs verification."""
+    if not isinstance(email, str) or not 3 <= len(email) <= 254:
+        return False, "Email must be a string of at most 254 characters"
+    if email.count("@") != 1:
+        return False, "Invalid email format"
+    local, domain = email.split("@")
+    if (not 1 <= len(local) <= 64 or local.startswith(".") or local.endswith(".")
+            or ".." in local or not re.fullmatch(r"[A-Za-z0-9._%+-]+", local)):
+        return False, "Invalid email local part"
+    labels = domain.split(".")
+    if len(labels) < 2 or not re.fullmatch(r"[A-Za-z]{2,63}", labels[-1]):
+        return False, "Invalid email domain"
+    if any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+           for label in labels):
+        return False, "Invalid email domain"
+    return True, "Valid format; verify mailbox ownership separately"
+
+
+def validate_password(password: str) -> tuple[bool, list[str]]:
+    """Example single-factor policy: 15–128 code points, no composition rules.
+
+    Spaces and Unicode are allowed, with no trimming or truncation. The tiny blocklist
+    is illustrative; a real registration flow needs a maintained compromised-password
+    check and context-specific restrictions. A passing result is not a strength score.
     """
-    Validate email format using regex.
-    
-    Args:
-        email: The email address to validate
-        
-    Returns:
-        Tuple of (is_valid, message)
-    """
-    pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
-    
-    if not email:
-        return False, "Email cannot be empty"
-    
-    if len(email) > 254:  # RFC 5321 limit
-        return False, "Email too long"
-    
-    if re.match(pattern, email):
-        return True, "Valid email"
-    
-    return False, "Invalid email format"
-
-
-def validate_password(password: str) -> Tuple[bool, list]:
-    """
-    Validate password strength.
-    
-    Requirements:
-    - Minimum 12 characters
-    - At least one uppercase letter
-    - At least one lowercase letter  
-    - At least one digit
-    - At least one special character
-    
-    Args:
-        password: The password to validate
-        
-    Returns:
-        Tuple of (is_valid, list of issues)
-    """
+    if not isinstance(password, str):
+        return False, ["Password must be a string"]
     issues = []
-    
-    if len(password) < 12:
-        issues.append("Password must be at least 12 characters")
-    
-    if not re.search(r'[A-Z]', password):
-        issues.append("Password must contain an uppercase letter")
-    
-    if not re.search(r'[a-z]', password):
-        issues.append("Password must contain a lowercase letter")
-    
-    if not re.search(r'\d', password):
-        issues.append("Password must contain a digit")
-    
-    if not re.search(r'[!@#$%^&*(),.?":{}|<>]', password):
-        issues.append("Password must contain a special character")
-    
-    return len(issues) == 0, issues
+    if not 15 <= len(password) <= 128:
+        issues.append("Password must contain 15 to 128 characters")
+    if not password or password.isspace():
+        issues.append("Password cannot be empty or only whitespace")
+    if password.casefold() in DEMO_BLOCKLIST:
+        issues.append("Password appears in the demonstration blocklist")
+    return not issues, issues
 
 
-def validate_username(username: str) -> Tuple[bool, str]:
-    """
-    Validate username format.
-    
-    Rules:
-    - 3-20 characters
-    - Alphanumeric and underscores only
-    - Must start with a letter
-    
-    Args:
-        username: The username to validate
-        
-    Returns:
-        Tuple of (is_valid, message)
-    """
-    if not username:
-        return False, "Username cannot be empty"
-    
-    if len(username) < 3:
-        return False, "Username must be at least 3 characters"
-    
-    if len(username) > 20:
-        return False, "Username cannot exceed 20 characters"
-    
-    if not re.match(r'^[a-zA-Z][a-zA-Z0-9_]*$', username):
-        return False, "Username must start with letter, contain only letters, numbers, underscores"
-    
+def validate_username(username: str) -> tuple[bool, str]:
+    """Accept 3–20 ASCII characters, beginning with a letter."""
+    if not isinstance(username, str) or not re.fullmatch(
+        r"[A-Za-z][A-Za-z0-9_]{2,19}", username
+    ):
+        return False, "Use 3–20 ASCII letters, digits or underscores; start with a letter"
     return True, "Valid username"
 
 
-# =============================================================================
-# Numeric Validation
-# =============================================================================
-
-def validate_age(age_input: str) -> Tuple[bool, Optional[int], str]:
-    """
-    Safely validate and convert age input.
-    
-    Args:
-        age_input: String input for age
-        
-    Returns:
-        Tuple of (is_valid, age_value, message)
-    """
-    try:
-        age = int(age_input)
-    except ValueError:
-        return False, None, "Age must be a number"
-    
-    if age < 0:
-        return False, None, "Age cannot be negative"
-    
+def validate_age(age_input: str) -> tuple[bool, int | None, str]:
+    """Accept a whole ASCII decimal string from 0 to 150, without coercion."""
+    if not isinstance(age_input, str) or not re.fullmatch(r"[0-9]{1,3}", age_input):
+        return False, None, "Age must be an ASCII integer string"
+    age = int(age_input)
     if age > 150:
-        return False, None, "Age seems unrealistic"
-    
+        return False, None, "Age cannot exceed 150"
     return True, age, "Valid age"
 
 
-def validate_amount(amount_input: str, max_amount: float = 1000000) -> Tuple[bool, Optional[float], str]:
+def validate_amount(
+    amount_input: str, max_amount: Decimal | int | float = Decimal("1000000")
+) -> tuple[bool, Decimal | None, str]:
+    """Parse nonnegative money exactly, with at most two fractional digits.
+
+    Return Decimal, not a binary float. Exponents, separators, signs, whitespace,
+    NaN and infinity are outside this example's documented input format.
     """
-    Validate monetary amount.
-    
-    Args:
-        amount_input: String input for amount
-        max_amount: Maximum allowed amount
-        
-    Returns:
-        Tuple of (is_valid, amount_value, message)
-    """
+    if isinstance(max_amount, bool) or not isinstance(max_amount, (Decimal, int, float)):
+        raise ValueError("Maximum must be a finite, nonnegative number")
     try:
-        amount = float(amount_input)
-    except ValueError:
-        return False, None, "Amount must be a number"
-    
-    if amount < 0:
-        return False, None, "Amount cannot be negative"
-    
-    if amount > max_amount:
-        return False, None, f"Amount cannot exceed {max_amount}"
-    
-    # Check for reasonable precision (2 decimal places)
-    if round(amount, 2) != amount:
-        return False, None, "Amount can only have 2 decimal places"
-    
+        maximum = Decimal(str(max_amount))
+    except InvalidOperation as exc:
+        raise ValueError("Invalid maximum") from exc
+    if not maximum.is_finite() or maximum < 0:
+        raise ValueError("Maximum must be finite and nonnegative")
+    if (not isinstance(amount_input, str) or len(amount_input) > 32
+            or not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})?", amount_input)):
+        return False, None, "Use decimal digits with at most two fractional digits"
+    amount = Decimal(amount_input)
+    if amount > maximum:
+        return False, None, "Amount exceeds the configured maximum"
     return True, amount, "Valid amount"
 
 
-# =============================================================================
-# Sanitization
-# =============================================================================
+def escape_html_text(text: str) -> str:
+    """Encode plain text for HTML text content (not JS, CSS, URLs or rich HTML)."""
+    if not isinstance(text, str):
+        raise TypeError("Text must be a string")
+    return html.escape(text, quote=True)
+
 
 def sanitize_html(text: str) -> str:
-    """
-    Remove HTML tags from text to prevent XSS.
-    
-    Args:
-        text: Input text that may contain HTML
-        
-    Returns:
-        Sanitized text with HTML tags removed
-    """
-    # Remove HTML tags
-    clean = re.sub(r'<[^>]+>', '', text)
-    
-    # Escape special characters
-    escape_chars = {
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#x27;',
-    }
-    
-    for char, escape in escape_chars.items():
-        clean = clean.replace(char, escape)
-    
-    return clean
+    """Compatibility alias for HTML text encoding; this does not sanitize rich HTML."""
+    return escape_html_text(text)
 
 
 def sanitize_filename(filename: str) -> str:
-    """
-    Sanitize a filename to prevent path traversal attacks.
-    
-    Args:
-        filename: Original filename from user input
-        
-    Returns:
-        Safe filename
-    """
-    import os
-    
-    # Remove path components (prevent path traversal)
-    filename = os.path.basename(filename)
-    
-    # Remove null bytes
-    filename = filename.replace('\x00', '')
-    
-    # Replace dangerous characters
-    dangerous_chars = ['..', '/', '\\', ':', '*', '?', '"', '<', '>', '|']
-    for char in dangerous_chars:
-        filename = filename.replace(char, '_')
-    
-    # Limit length
-    if len(filename) > 255:
-        name, ext = os.path.splitext(filename)
-        filename = name[:255-len(ext)] + ext
-    
-    return filename
+    """Make a display label only. Collisions are possible; do not use as a path guard.
 
+    For disk access, see file_handling.safe_file_path and choose a server-generated
+    storage name. This label does not validate a file's content or extension.
+    """
+    if not isinstance(filename, str) or len(filename) > 4096:
+        raise ValueError("Filename must be a string of at most 4096 characters")
+    name = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", name).strip(". ")[:120].rstrip(". ")
+    if not name:
+        return "file"
+    stem = name.split(".", 1)[0].upper()
+    reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10))}
+    if stem in reserved:
+        name = "file_" + name
+    return name[:120].rstrip(". ")
 
-# =============================================================================
-# Demo Usage
-# =============================================================================
 
 if __name__ == "__main__":
-    print("=" * 60)
-    print("Secure Input Validation Demo")
-    print("=" * 60)
-    
-    # Email validation
-    print("\n📧 Email Validation:")
-    emails = ["user@example.com", "invalid-email", "a" * 300 + "@test.com"]
-    for email in emails:
-        is_valid, msg = validate_email(email)
-        status = "✅" if is_valid else "❌"
-        print(f"  {status} '{email[:30]}...' - {msg}")
-    
-    # Password validation
-    print("\n🔑 Password Validation:")
-    passwords = ["weak", "StrongP@ssw0rd123"]
-    for pwd in passwords:
-        is_valid, issues = validate_password(pwd)
-        status = "✅" if is_valid else "❌"
-        print(f"  {status} '{pwd}' - {issues if issues else 'Strong password!'}")
-    
-    # Username validation
-    print("\n👤 Username Validation:")
-    usernames = ["john_doe", "123invalid", "ab"]
-    for username in usernames:
-        is_valid, msg = validate_username(username)
-        status = "✅" if is_valid else "❌"
-        print(f"  {status} '{username}' - {msg}")
-    
-    # HTML sanitization
-    print("\n🛡️ HTML Sanitization:")
-    dangerous = '<script>alert("XSS")</script>Hello'
-    safe = sanitize_html(dangerous)
-    print(f"  Input:  {dangerous}")
-    print(f"  Output: {safe}")
-    
-    # Filename sanitization
-    print("\n📁 Filename Sanitization:")
-    dangerous_filename = "../../../etc/passwd"
-    safe_filename = sanitize_filename(dangerous_filename)
-    print(f"  Input:  {dangerous_filename}")
-    print(f"  Output: {safe_filename}")
-    
-    print("\n" + "=" * 60)
-    print("Demo complete!")
+    print("Secure input validation — local examples")
+    print("Email:", validate_email("user@example.com"))
+    print("Username:", validate_username("alice\n"))
+    print("Age:", validate_age("25"))
+    print("Amount:", validate_amount("19.99"))
+    print("Passphrase policy:", validate_password("a long example passphrase"))
+    print("Encoded HTML text:", escape_html_text('<b>Hello</b> & goodbye'))
+    print("Filename display label:", sanitize_filename("../../../CON.txt"))

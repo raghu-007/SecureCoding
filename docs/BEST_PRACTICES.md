@@ -1,220 +1,126 @@
-# Secure Coding Best Practices
+# Secure coding best practices
 
-> Essential guidelines for writing secure code in any language
+Every helper needs a defined input contract and a stated threat model. Validate
+server-side, authorize the requested operation, use APIs that keep data separate
+from instructions, and encode at the point of output.
 
-## 🔑 Core Principles
+## Validate complete inputs
 
-### 1. Defense in Depth
-Never rely on a single security control. Layer multiple defenses.
+Reject wrong types rather than coercing them. A number parser accepting the beginning
+of `12abc` has not validated the input. Python's examples use whole-string matching;
+the JavaScript integer helper also requires a safe integer.
 
-### 2. Principle of Least Privilege
-Give users and processes only the minimum permissions needed.
+Currency uses Python `Decimal`; this lesson accepts nonnegative ASCII decimal
+strings with at most two fractional digits. It rejects exponents, whitespace and
+non-finite values. Applications must separately specify currency, rounding and limits.
 
-### 3. Fail Securely
-When errors occur, fail in a way that doesn't expose vulnerabilities.
+The email helpers check a deliberately limited ASCII format. They do not prove that
+a mailbox exists or belongs to a user. The JavaScript record helper is a flat schema
+example that rejects extra fields; complex nested input needs a maintained schema
+validator and request-body limits before parsing.
 
-### 4. Don't Trust Input
-Validate, sanitize, and encode all input from external sources.
+## Keep HTML text, rich HTML and other contexts distinct
 
----
+Use `element.textContent = value` for ordinary browser text. Python's
+`escape_html_text` and JavaScript's `escapeHtml` encode plain HTML text.
+They do not preserve rich markup or provide JavaScript, CSS or URL escaping.
 
-## 🐍 Python Security Best Practices
+Regex tag stripping is not a sanitizer. If a feature truly needs rich HTML, integrate
+a maintained sanitizer such as DOMPurify with a narrow element/attribute policy,
+and test it in the actual browser environment. This repository does not bundle that
+integration. Deliver CSP through HTTP response headers; dynamically adding a meta
+tag is not a substitute. [OWASP XSS guidance](https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html).
 
-### Input Validation
-```python
-# ✅ Use strict type checking and validation
-from pydantic import BaseModel, EmailStr, validator
+## Passwords and authentication
 
-class UserInput(BaseModel):
-    email: EmailStr
-    age: int
-    
-    @validator('age')
-    def validate_age(cls, v):
-        if v < 0 or v > 150:
-            raise ValueError('Invalid age')
-        return v
-```
+Allow long passphrases and Unicode without mandatory character-class mixtures. The
+example uses 15–128 code points for a single-factor scenario, does not silently trim
+or truncate, and demonstrates a small blocklist. Real registration needs a maintained
+compromised-password check, appropriate MFA and recovery controls.
+[OWASP authentication guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html).
 
-### Secure Password Handling
-```python
-# ✅ Use bcrypt or argon2 for passwords
-import bcrypt
+Prefer Argon2id through a maintained implementation for new applications. The
+dependency-free PBKDF2 lesson uses SHA-256, 600,000 iterations and a fresh salt.
+Benchmark KDF cost, bound password input, and persist the algorithm, cost, salt and
+digest together to support migration. Raw SHA-256 is not a password KDF; bcrypt
+requires attention to its 72-byte input limit.
+[OWASP password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
 
-def hash_password(password: str) -> bytes:
-    return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12))
+The SQL lesson fetches a stored hash with a bound username and verifies the submitted
+password. A stored hash must never become an accepted login credential. Real login
+flows also need authorization, throttling, generic errors, session rotation and
+secure transport.
 
-def verify_password(password: str, hashed: bytes) -> bool:
-    return bcrypt.checkpw(password.encode(), hashed)
-```
+SessionManager is bounded and thread-safe within one process, with absolute expiry
+and explicit logout. It has no shared persistent store or idle expiry. IP and
+user-agent fields are descriptive metadata, not identity proof. Retain such data
+only when needed. RateLimiter.try_acquire checks and consumes a slot atomically;
+multiple processes require a shared atomic store and an explicit trusted-proxy policy.
 
-### SQL Injection Prevention
-```python
-# ✅ Always use parameterized queries
-import sqlite3
-
-def get_user(username: str):
-    conn = sqlite3.connect('database.db')
-    cursor = conn.cursor()
-    cursor.execute("SELECT * FROM users WHERE username = ?", (username,))
-    return cursor.fetchone()
-```
-
-### Secure File Handling
-```python
-# ✅ Validate file paths to prevent path traversal
-import os
-from pathlib import Path
-
-UPLOAD_DIR = Path('/app/uploads').resolve()
-
-def safe_file_path(filename: str) -> Path:
-    # Remove any path components
-    safe_name = os.path.basename(filename)
-    full_path = (UPLOAD_DIR / safe_name).resolve()
-    
-    # Ensure path is within upload directory
-    if not str(full_path).startswith(str(UPLOAD_DIR)):
-        raise ValueError("Invalid file path")
-    
-    return full_path
-```
-
----
-
-## 🟨 JavaScript Security Best Practices
-
-### XSS Prevention
-```javascript
-// ✅ Sanitize HTML output
-function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
-// ✅ Use textContent instead of innerHTML
-element.textContent = userInput; // Safe
-// element.innerHTML = userInput; // Dangerous!
-```
-
-### CSRF Protection
-```javascript
-// ✅ Include CSRF tokens in requests
-async function securePost(url, data) {
-    const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
-    
-    return fetch(url, {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': csrfToken
-        },
-        body: JSON.stringify(data)
-    });
-}
-```
-
-### Secure Cookie Configuration
-```javascript
-// ✅ Set secure cookie attributes (Express.js)
-app.use(session({
-    secret: process.env.SESSION_SECRET,
-    cookie: {
-        httpOnly: true,   // Prevents JavaScript access
-        secure: true,     // HTTPS only
-        sameSite: 'strict', // CSRF protection
-        maxAge: 3600000   // 1 hour expiry
-    }
-}));
-```
-
-### Content Security Policy
-```javascript
-// ✅ Set CSP headers (Express.js with Helmet)
-const helmet = require('helmet');
-
-app.use(helmet.contentSecurityPolicy({
-    directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "https:"],
-        connectSrc: ["'self'"],
-        fontSrc: ["'self'"],
-        objectSrc: ["'none'"],
-        upgradeInsecureRequests: []
-    }
-}));
-```
-
----
-
-## 🔒 General Security Guidelines
-
-### Environment Variables
-```bash
-# ✅ Store secrets in environment variables
-DATABASE_URL=postgresql://user:pass@host/db
-API_KEY=your-secret-key
-JWT_SECRET=your-jwt-secret
-```
+## Bind SQL values
 
 ```python
-# ✅ Access secrets safely
-import os
-
-database_url = os.environ.get('DATABASE_URL')
-if not database_url:
-    raise ValueError("DATABASE_URL not configured")
+row = connection.execute(
+    "SELECT id, username FROM users WHERE username = ?", (username,)
+).fetchone()
 ```
 
-### Error Handling
+Parameters bind values, not table/column identifiers. Choose dynamic identifiers from
+a fixed allowlist. The SQL lesson also escapes LIKE wildcards when the intended
+operation is a literal substring search. ORMs can still be misused through raw SQL.
+[OWASP SQL injection guidance](https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html).
+
+## Constrain file access
+
+Use the tested helper from the repository root:
+
 ```python
-# ✅ Don't expose internal errors to users
-try:
-    result = dangerous_operation()
-except Exception as e:
-    # Log the full error internally
-    logger.error(f"Operation failed: {e}", exc_info=True)
-    # Return generic message to user
-    raise HTTPException(status_code=500, detail="An error occurred")
+from python.examples.file_handling import safe_file_path
+
+destination = safe_file_path("/app/uploads", "server-generated-id.json")
 ```
 
-### Rate Limiting
-```javascript
-// ✅ Implement rate limiting (Express.js)
-const rateLimit = require('express-rate-limit');
+The base directory must already exist. The helper rejects path components and
+reserved names, resolves existing symlinks, and checks directory components rather
+than string prefixes. A path under `uploads-private` is not inside `uploads`.
 
-const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 100, // limit each IP to 100 requests per window
-    message: 'Too many requests, please try again later'
-});
+This validation cannot prevent a symlink being changed before the file is opened.
+The storage directory must be controlled by the application administrator. Where
+attackers can alter it, use appropriate OS-level directory-relative/no-follow
+operations. For uploads, generate storage names, enforce size/content rules, prevent
+unintended overwrites and keep files outside the served web root. A sanitized display
+filename alone does not provide these protections.
 
-app.use('/api/', limiter);
-```
+## Treat browser links and server requests differently
 
----
+validateUrl checks an absolute HTTP(S) browser link and rejects credentials and
+control characters. It intentionally accepts localhost links; do not use it as an
+SSRF filter.
 
-## 📋 Security Checklist
+For outbound server requests, prefer fixed service destinations. When dynamic
+destinations are essential, constrain scheme/port/host, enforce resolved-address and
+network egress policy, prevent DNS rebinding, and reject or revalidate redirects.
+Apply connect/read timeouts and response-size limits. A hostname check followed by
+an unrestricted redirect-following request is incomplete.
+[OWASP SSRF guidance](https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html).
 
-### Before Deployment
-- [ ] All dependencies are up to date
-- [ ] No hardcoded secrets in code
-- [ ] Input validation on all endpoints
-- [ ] Authentication and authorization tested
-- [ ] HTTPS enforced
-- [ ] Security headers configured
-- [ ] Error messages don't leak info
-- [ ] Logging configured properly
-- [ ] Rate limiting implemented
-- [ ] CSRF protection enabled
+## Web integration and logging
 
----
+These lessons do not implement a web framework. When integrating them:
 
-## 📚 Further Reading
+- Enforce server-side authorization for every object and action.
+- Use framework CSRF protection for cookie-authenticated mutations. Sending a token
+  is useful only when the server verifies it; SameSite is an additional layer.
+- Configure Secure, HttpOnly and suitable SameSite cookies, plus server-side expiry
+  and rotation.
+- Set CSP and other response headers for the actual application. Enable HSTS only
+  with the necessary HTTPS/subdomain deployment guarantees. Avoid obsolete
+  X-XSS-Protection filtering.
+- Log structured event identifiers and outcomes, not arbitrary request bodies,
+  passwords, bearer tokens, raw database errors or unredacted personal data.
+- Keep secrets outside source control, grant minimum permissions and revoke exposed
+  credentials; deleting a file does not revoke its contents.
 
-- [OWASP Secure Coding Practices](https://owasp.org/www-project-secure-coding-practices-quick-reference-guide/)
-- [Python Security Best Practices](https://python.org/dev/security/)
-- [Node.js Security Best Practices](https://nodejs.org/en/docs/guides/security/)
+See the [OWASP HTTP header guide](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)
+and [security policy](../SECURITY.md). Adding a library or header alone does not prove
+the surrounding application is secure.

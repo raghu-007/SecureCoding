@@ -1,67 +1,21 @@
-# Resources
+# Learning resources
 
-Additional learning resources and references for secure coding.
+Use maintained primary documentation and check each source's version.
 
-## 📚 Recommended Reading
-
-### Official Documentation
-- [OWASP Top 10](https://owasp.org/www-project-top-ten/)
+- [OWASP Top 10:2025](https://top10.owasp.org/2025/)
 - [OWASP Cheat Sheet Series](https://cheatsheetseries.owasp.org/)
-- [CWE Common Weakness Enumeration](https://cwe.mitre.org/)
-- [SANS Top 25](https://www.sans.org/top25-software-errors/)
-
-### Python Security
-- [Python Security Documentation](https://docs.python.org/3/library/security_warnings.html)
-- [Bandit - Python Security Linter](https://bandit.readthedocs.io/)
-- [PyUp Safety - Dependency Checker](https://pyup.io/safety/)
-
-### JavaScript Security
-- [Node.js Security Best Practices](https://nodejs.org/en/docs/guides/security/)
-- [OWASP Node.js Guide](https://cheatsheetseries.owasp.org/cheatsheets/Nodejs_Security_Cheat_Sheet.html)
-- [npm Audit](https://docs.npmjs.com/cli/v8/commands/npm-audit)
-
-## 🛠️ Tools
-
-### Static Analysis
-| Tool | Language | Description |
-|------|----------|-------------|
-| Bandit | Python | Security linter |
-| Semgrep | Multiple | Pattern-based analysis |
-| ESLint Security | JavaScript | Security rules for ESLint |
-| SonarQube | Multiple | Code quality & security |
-
-### Dependency Scanning
-| Tool | Description |
-|------|-------------|
-| pip-audit | Python dependency vulnerabilities |
-| npm audit | Node.js dependency vulnerabilities |
-| Snyk | Multi-language dependency scanning |
-| Dependabot | GitHub automated updates |
-
-### Secret Detection
-| Tool | Description |
-|------|-------------|
-| detect-secrets | Pre-commit secret detection |
-| git-secrets | Prevents committing secrets |
-| truffleHog | Searches for secrets in git history |
-
-## 📖 Books
-
-- "The Web Application Hacker's Handbook" by Dafydd Stuttard
-- "Secure Coding in C and C++" by Robert C. Seacord
-- "Iron-Clad Java" by Jim Manico
-- "Threat Modeling" by Adam Shostack
-
-## 🎓 Training Platforms
-
+- [OWASP Web Security Testing Guide](https://owasp.org/www-project-web-security-testing-guide/)
+- [Python security considerations](https://docs.python.org/3/library/security_warnings.html)
+- [Python release support](https://devguide.python.org/versions/)
+- [Node.js security best practices](https://nodejs.org/en/learn/getting-started/security-best-practices)
+- [Node.js release support](https://nodejs.org/en/about/previous-releases)
+- [pip-audit](https://github.com/pypa/pip-audit)
+- [npm audit](https://docs.npmjs.com/cli/commands/npm-audit)
+- [Gitleaks](https://github.com/gitleaks/gitleaks)
+- [DOMPurify](https://github.com/cure53/DOMPurify)
 - [OWASP WebGoat](https://owasp.org/www-project-webgoat/)
-- [Hack The Box](https://www.hackthebox.com/)
 - [PortSwigger Web Security Academy](https://portswigger.net/web-security)
-- [PentesterLab](https://pentesterlab.com/)
 
-## 📹 YouTube Channels
-
-- LiveOverflow
-- OWASP Foundation
-- The Cyber Mentor
-- NetworkChuck (Security Basics)
+The examples here do not install these tools automatically. Deliberately vulnerable
+lessons can produce expected scanner findings; assess each finding's context instead
+of globally suppressing rules or treating a clean scan as proof of security.

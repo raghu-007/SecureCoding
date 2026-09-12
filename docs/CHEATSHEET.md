@@ -1,144 +1,33 @@
-# 🔐 Secure Coding Cheatsheet
+# Secure coding cheatsheet
 
-> Quick reference for common security patterns
+| Task | Preferred pattern | Important boundary |
+| --- | --- | --- |
+| Validate an integer | Whole-input syntax check plus safe range | Avoid partial parsing and boolean coercion |
+| Parse money | Decimal strings and exact decimal arithmetic | Define scale, rounding and currency |
+| Render ordinary text | DOM textContent or HTML text encoding | Encoding depends on the output context |
+| Render rich HTML | Maintained sanitizer with an explicit policy | Regex stripping is not sanitization |
+| Query SQL | Bound parameters | Allowlist dynamic identifiers separately |
+| Store passwords | Maintained password KDF with random salt | Store cost/algorithm and support upgrades |
+| Authenticate | Fetch the record, verify the supplied password | Never accept a stored hash as a credential |
+| Limit attempts | Atomic check-and-consume | In-memory limits apply to one process |
+| Manage sessions | Opaque tokens, expiry, logout and rotation | Helpers here do not implement a full auth service |
+| Access uploaded files | Generated names and directory containment | Consider symlinks, races and overwrite behavior |
+| Make outbound requests | Destination/egress policy and redirect checks | Browser-link validation is not an SSRF defense |
+| Protect cookie mutations | Server-validated CSRF controls | SameSite alone does not cover every scenario |
+| Log events | Structured, bounded, redacted records | Exclude passwords, token values and personal data |
 
-## Input Validation
+## Run the local checks
 
-| Language | Secure Pattern |
-|----------|---------------|
-| Python | `pydantic`, `marshmallow`, regex validation |
-| JavaScript | `joi`, `yup`, `validator.js` |
-
-## SQL Injection Prevention
-
-```python
-# Python - Parameterized queries
-cursor.execute("SELECT * FROM users WHERE id = ?", (user_id,))
-```
-
-```javascript
-// JavaScript - Prepared statements
-db.query('SELECT * FROM users WHERE id = $1', [userId]);
-```
-
-## Password Hashing
-
-| ✅ Use | ❌ Avoid |
-|--------|---------|
-| bcrypt | MD5 |
-| argon2 | SHA1 |
-| scrypt | Plain SHA256 |
-
-```python
-# Python
-import bcrypt
-hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt(12))
-```
-
-```javascript
-// JavaScript
-const bcrypt = require('bcrypt');
-const hashed = await bcrypt.hash(password, 12);
-```
-
-## XSS Prevention
-
-```javascript
-// Escape HTML
-element.textContent = userInput; // ✅ Safe
-element.innerHTML = userInput;   // ❌ Dangerous
-
-// CSP Header
-Content-Security-Policy: default-src 'self';
-```
-
-## CSRF Protection
-
-```html
-<!-- Include token in forms -->
-<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-```
-
-```javascript
-// Include in AJAX requests
-headers: { 'X-CSRF-Token': csrfToken }
-```
-
-## Secure Headers
-
-```
-Strict-Transport-Security: max-age=31536000; includeSubDomains
-X-Content-Type-Options: nosniff
-X-Frame-Options: DENY
-X-XSS-Protection: 1; mode=block
-Content-Security-Policy: default-src 'self'
-```
-
-## Secrets Management
-
-| ✅ Do | ❌ Don't |
-|-------|---------|
-| Use environment variables | Hardcode in source |
-| Use secrets manager | Commit .env files |
-| Rotate keys regularly | Share via chat/email |
-
-## Session Security
-
-```javascript
-// Secure cookie settings
-{
-    httpOnly: true,    // No JS access
-    secure: true,      // HTTPS only
-    sameSite: 'strict' // CSRF protection
-}
-```
-
-## File Upload Security
-
-1. Validate file type (check magic bytes, not just extension)
-2. Limit file size
-3. Generate random filenames
-4. Store outside web root
-5. Scan for malware
-
-## API Security
-
-- Use HTTPS only
-- Implement rate limiting
-- Validate all inputs
-- Use API keys/OAuth
-- Log all requests
-- Version your API
-
-## Logging Security
-
-### ✅ Log These
-- Authentication events
-- Access control failures
-- Input validation failures
-- Exceptions
-
-### ❌ Never Log
-- Passwords
-- Credit card numbers
-- Personal data (PII)
-- API keys/tokens
-
-## Quick Command Reference
+From the repository root:
 
 ```bash
-# Check Python dependencies for vulnerabilities
-pip install pip-audit
-pip-audit
-
-# Check npm packages
-npm audit
-
-# Check for secrets in code
-pip install detect-secrets
-detect-secrets scan
+python -m unittest discover -s tests -v
+node --disallow-code-generation-from-strings --test tests/security.test.cjs
 ```
 
----
+The runnable examples have no third-party packages. If you add dependencies, lock
+and review them and use tools such as pip-audit or npm audit for advisories. Passing
+those tools does not cover application logic or deliberately vulnerable lessons.
 
-**Bookmark this page for quick reference! 🚀**
+Read [the full guidance](BEST_PRACTICES.md) before adapting a pattern, and use the
+[current OWASP category map](OWASP_TOP_10.md) to find coverage gaps.

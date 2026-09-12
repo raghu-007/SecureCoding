@@ -7,6 +7,9 @@ Demonstrating VULNERABLE vs SECURE database query patterns.
 purposes only. NEVER use these patterns in production code!
 """
 
+import hashlib
+import hmac
+import secrets
 import sqlite3
 from typing import Optional, List, Dict, Any
 
@@ -26,19 +29,26 @@ def setup_demo_database() -> sqlite3.Connection:
             id INTEGER PRIMARY KEY,
             username TEXT UNIQUE,
             email TEXT,
-            password_hash TEXT,
+            password_hash BLOB,
+            salt BLOB,
             is_admin INTEGER DEFAULT 0
         )
     ''')
     
-    # Insert sample data
-    users = [
-        (1, 'admin', 'admin@example.com', 'hashed_password_1', 1),
-        (2, 'john_doe', 'john@example.com', 'hashed_password_2', 0),
-        (3, 'jane_smith', 'jane@example.com', 'hashed_password_3', 0),
-    ]
-    cursor.executemany('INSERT INTO users VALUES (?, ?, ?, ?, ?)', users)
-    
+    # These passwords are public, local test fixtures, never real credentials.
+    users = []
+    for user_id, username, email, is_admin in [
+        (1, "admin", "admin@example.com", 1),
+        (2, "john_doe", "john@example.com", 0),
+        (3, "jane_smith", "jane@example.com", 0),
+    ]:
+        salt = secrets.token_bytes(32)
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", ("demo passphrase for " + username).encode(), salt, 600_000
+        )
+        users.append((user_id, username, email, digest, salt, is_admin))
+    cursor.executemany("INSERT INTO users VALUES (?, ?, ?, ?, ?, ?)", users)
+
     conn.commit()
     return conn
 
@@ -52,9 +62,8 @@ def vulnerable_get_user(conn: sqlite3.Connection, username: str) -> Optional[Dic
     ❌ VULNERABLE: SQL Injection possible!
     
     An attacker could input: ' OR '1'='1
-    This would return all users!
-    
-    Or even worse: '; DROP TABLE users; --
+    This removes the username filter; this helper returns only the first row.
+    SQLite execute() rejects stacked statements, but single-statement injection remains.
     """
     cursor = conn.cursor()
     
@@ -116,15 +125,14 @@ def secure_get_user(conn: sqlite3.Connection, username: str) -> Optional[Dict]:
     """
     ✅ SECURE: Using parameterized queries.
     
-    The database driver properly escapes the parameter,
-    making SQL injection impossible.
+    The driver binds the value as data rather than interpolating SQL syntax.
+    Dynamic identifiers and authorization still require separate controls.
     """
     cursor = conn.cursor()
     
     # ✅ Always use parameterized queries
     query = "SELECT * FROM users WHERE username = ?"
     
-    print(f"  [SECURE] Executing: {query} with params: ({username},)")
     cursor.execute(query, (username,))
     
     row = cursor.fetchone()
@@ -137,35 +145,40 @@ def secure_search_users(conn: sqlite3.Connection, search_term: str) -> List[Dict
     """
     ✅ SECURE: Parameterized LIKE query.
     
-    The % wildcards are added in Python, not in the SQL string.
+    Values are bound; user-supplied LIKE wildcards are escaped for literal matching.
     """
     cursor = conn.cursor()
     
-    # ✅ Add wildcards in parameter, not in query
-    query = "SELECT * FROM users WHERE username LIKE ?"
-    search_pattern = f"%{search_term}%"
-    
-    print(f"  [SECURE] Executing: {query} with params: ({search_pattern},)")
-    cursor.execute(query, (search_pattern,))
-    
+    # Bind values and escape LIKE metacharacters for a literal substring search.
+    query = "SELECT * FROM users WHERE username LIKE ? ESCAPE '\\'"
+    escaped = search_term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    cursor.execute(query, ("%" + escaped + "%",))
+
     return [{'id': r[0], 'username': r[1], 'email': r[2]} for r in cursor.fetchall()]
 
 
-def secure_login(conn: sqlite3.Connection, username: str, password_hash: str) -> bool:
+def secure_login(conn: sqlite3.Connection, username: str, password: str) -> bool:
+    """Bind the username, then verify the supplied password against its salted hash.
+
+    This local SQL lesson has no HTTP endpoint, authorization or login throttling.
+    Never accept a stored password hash as a login credential. Missing users also
+    perform the KDF; this reduces a simple timing discrepancy, not all side channels.
     """
-    ✅ SECURE: Parameterized authentication query.
-    
-    Both parameters are properly escaped.
-    """
-    cursor = conn.cursor()
-    
-    # ✅ Use parameters for all user input
-    query = "SELECT * FROM users WHERE username = ? AND password_hash = ?"
-    
-    print(f"  [SECURE] Executing with parameterized query")
-    cursor.execute(query, (username, password_hash))
-    
-    return cursor.fetchone() is not None
+    if (not isinstance(username, str) or len(username) > 100
+            or not isinstance(password, str) or not 1 <= len(password) <= 128):
+        return False
+    try:
+        password_bytes = password.encode("utf-8")
+        username.encode("utf-8")
+    except UnicodeError:
+        return False
+    row = conn.execute(
+        "SELECT password_hash, salt FROM users WHERE username = ?", (username,)
+    ).fetchone()
+    stored_hash, salt = row if row else (bytes(32), bytes(32))
+    candidate = hashlib.pbkdf2_hmac("sha256", password_bytes, salt, 600_000)
+    matches = hmac.compare_digest(candidate, stored_hash)
+    return row is not None and matches
 
 
 def secure_get_user_by_id(conn: sqlite3.Connection, user_id: int) -> Optional[Dict]:
@@ -177,8 +190,8 @@ def secure_get_user_by_id(conn: sqlite3.Connection, user_id: int) -> Optional[Di
     cursor = conn.cursor()
     
     # Validate input type first
-    if not isinstance(user_id, int):
-        raise ValueError("user_id must be an integer")
+    if type(user_id) is not int or user_id <= 0:
+        raise ValueError("user_id must be a positive integer")
     
     query = "SELECT * FROM users WHERE id = ?"
     cursor.execute(query, (user_id,))
@@ -190,20 +203,18 @@ def secure_get_user_by_id(conn: sqlite3.Connection, user_id: int) -> Optional[Di
 
 
 def secure_insert_user(
-    conn: sqlite3.Connection, 
-    username: str, 
-    email: str, 
-    password_hash: str
+    conn: sqlite3.Connection, username: str, email: str, password: str
 ) -> int:
-    """
-    ✅ SECURE: Parameterized INSERT statement.
-    """
-    cursor = conn.cursor()
-    
-    query = "INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)"
-    cursor.execute(query, (username, email, password_hash))
+    """Hash on the server and insert using bound values. Registration policy is separate."""
+    if not isinstance(password, str) or not 1 <= len(password) <= 128:
+        raise ValueError("Password must contain 1–128 characters")
+    salt = secrets.token_bytes(32)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 600_000)
+    cursor = conn.execute(
+        "INSERT INTO users (username, email, password_hash, salt) VALUES (?, ?, ?, ?)",
+        (username, email, digest, salt),
+    )
     conn.commit()
-    
     return cursor.lastrowid
 
 
@@ -226,8 +237,8 @@ def demonstrate_attack():
     print("  VULNERABLE:", vulnerable_get_user(conn, "john_doe"))
     print("  SECURE:", secure_get_user(conn, "john_doe"))
     
-    # SQL Injection Attack #1: Return all users
-    print("\n🚨 Attack #1: Return all users (username=\"' OR '1'='1\"):")
+    # SQL Injection Attack #1: Bypass the username filter
+    print("\n🚨 Attack #1: Bypass the username filter (username=\"' OR '1'='1\"):")
     print("-" * 50)
     malicious_input = "' OR '1'='1"
     print("  VULNERABLE:", vulnerable_get_user(conn, malicious_input))
